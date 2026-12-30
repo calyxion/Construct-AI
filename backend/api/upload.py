@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..database.models import Event, Worker, Camera, Zone
 from ..websocket.events import manager
+from .pose import _decode_image_bytes
 
 # Add AI module directory to sys.path
 ai_dir = Path(__file__).resolve().parent.parent.parent / "ai"
@@ -61,9 +62,8 @@ async def analyze_image(
     if not contents:
         raise HTTPException(status_code=400, detail="Empty image file uploaded")
 
-    # Decode image from buffer
-    nparr = np.frombuffer(contents, np.uint8)
-    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    # Decode image from buffer (OpenCV with Pillow fallback for AVIF/WebP/RGBA)
+    img = _decode_image_bytes(contents)
     if img is None:
         raise HTTPException(status_code=400, detail="Invalid image format or corrupted file")
 
@@ -116,6 +116,8 @@ async def analyze_image(
 
     # Record to DB and push via WebSocket if requested
     if record_events and (violations or zone_violations):
+        cam_exists = db.query(Camera.id).filter(Camera.id == camera_id).first() is not None
+        zone_exists = db.query(Zone.id).filter(Zone.id == zone_id).first() is not None
         for v in violations:
             evt_id = f"EVT-{uuid.uuid4().hex[:8]}"
             evt = Event(
@@ -123,9 +125,9 @@ async def analyze_image(
                 event_type=v["violation"],
                 severity="HIGH" if v["violation"] == "NO_HELMET" else "MEDIUM",
                 confidence=v.get("confidence", 0.90),
-                camera_id=camera_id,
+                camera_id=camera_id if cam_exists else None,
                 worker_id=None,  # the photo does not identify a person
-                zone_id=zone_id,
+                zone_id=zone_id if zone_exists else None,
                 snapshot_path=f"/snapshots/{snapshot_filename}",
                 status="OPEN",
                 timestamp=datetime.datetime.now(datetime.timezone.utc),
@@ -148,7 +150,8 @@ async def analyze_image(
                         "timestamp": evt.timestamp.isoformat()
                     }
                 })
-            except Exception:
+            except Exception as e:
+                print(f"[Upload API] Failed to record event {evt_id}: {e}")
                 db.rollback()
 
     return {

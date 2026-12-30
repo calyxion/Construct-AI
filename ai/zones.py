@@ -42,13 +42,14 @@ class Zone:
         return float(dist)
 
 
-# SOTA Default Geofence Perimeter
+# Default geofence scoped to CAM-02 (matches DB: CAM-01 is ZONE-A NORMAL, not restricted)
 DEFAULT_ZONES: list[Zone] = [
     Zone(
         zone_id="ZONE-CRANE",
-        name="CRANE SWING PERIMETER [RESTRICTED]",
+        name="CRANE SWING PERIMETER",
         zone_type="RESTRICTED",
         polygon=[[380, 240], [635, 240], [635, 475], [380, 475]],
+        camera_id="CAM-02",
         color=(0, 30, 230),
     ),
 ]

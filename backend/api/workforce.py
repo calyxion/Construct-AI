@@ -270,7 +270,8 @@ async def register_worker(payload: WorkerCreateSchema, db: Session = Depends(get
             db.add(db_worker)
             db.commit()
     except Exception as e:
-        pass  # Non-critical: workforce list already updated in-memory
+        db.rollback()
+        print(f"[workforce] failed to persist worker {payload.worker_id}: {e}")
 
     await manager.broadcast({"type": "WORKER_CREATED", "worker": new_w})
     return {"success": True, "worker": new_w}

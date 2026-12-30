@@ -69,7 +69,7 @@ def _serialize_zone(db: Session, zone: Zone) -> dict:
         "event_count": event_count,
         "history": history,
         "risk": risk,
-        "risk_score": round(risk["score"]) if risk and risk.get("score") is not None else 100,
+        "risk_score": round(risk["score"]) if risk and risk.get("score") is not None else 0,
         "risk_level": risk["level"] if risk and risk.get("level") else "SAFE",
     }
 
@@ -137,9 +137,13 @@ async def update_zone(zone_id: str, payload: ZoneUpdate, db: Session = Depends(g
 
 @router.delete("/zones/{zone_id}")
 async def delete_zone(zone_id: str, db: Session = Depends(get_db)):
+    from ..database.models import RiskScore
     zone = db.query(Zone).filter(Zone.id == zone_id).first()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone not found")
+    # Detach historical events and remove zone risk rows to avoid orphans
+    db.query(Event).filter(Event.zone_id == zone_id).update({Event.zone_id: None}, synchronize_session=False)
+    db.query(RiskScore).filter(RiskScore.zone_id == zone_id).delete(synchronize_session=False)
     db.delete(zone)
     db.commit()
     await manager.broadcast({"type": "DB_SYNC", "table": "zones"})
@@ -148,6 +152,9 @@ async def delete_zone(zone_id: str, db: Session = Depends(get_db)):
 
 @router.get("/zones/{zone_id}/risk")
 def get_zone_risk(zone_id: str, recalculate: bool = False, db: Session = Depends(get_db)):
+    zone = db.query(Zone).filter(Zone.id == zone_id).first()
+    if not zone:
+        raise HTTPException(status_code=404, detail="Zone not found")
     if recalculate:
         return calculate_zone_risk(db, zone_id)
     risk = get_latest_zone_risk(db, zone_id)

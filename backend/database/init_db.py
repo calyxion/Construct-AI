@@ -25,6 +25,7 @@ if "sqlite" in DATABASE_URL:
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA journal_mode=WAL;")
         cur.execute("PRAGMA busy_timeout=5000;")
+        cur.execute("PRAGMA foreign_keys=ON;")
         cur.close()
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

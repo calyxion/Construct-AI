@@ -191,16 +191,16 @@ def draw_hud(frame: np.ndarray, worker_count: int, fps: float):
     h, w = frame.shape[:2]
     cv2.rectangle(frame, (0, 0), (w, 30), (10, 14, 26), -1)
     ts = datetime.datetime.now().strftime("%H:%M:%S")
-    cv2.putText(frame, f"CONSTRUCTAI SOTA  |  {ts}  |  Workers: {worker_count}  |  FPS: {fps:.1f}",
+    hud = f"{ts}  |  Workers: {worker_count}  |  FPS: {fps:.1f}" if worker_count > 0 else f"{ts}  |  FPS: {fps:.1f}"
+    cv2.putText(frame, hud,
                 (10, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 212, 103), 1, cv2.LINE_AA)
     return frame
 
 
 def main(args):
-    print("=== CONSTRUCTAI v2.0  — YOLO11 SOTA Multi-Threaded Vision Engine ===")
+    print("=== CONSTRUCTAI Vision Engine ===")
     print(f"Backend    : {BACKEND_URL}")
     print(f"Camera     : {'webcam ' + str(args.camera) if not args.video else args.video}")
-    print("Engine     : YOLO11n + ByteTrack + PPE Ensemble | 4-Thread Async Pipeline (30+ FPS)")
 
     # Load Model
     detector = load_model(args.model)
@@ -218,7 +218,13 @@ def main(args):
     ).start()
 
     source = args.video if args.video else args.camera
-    cap = cv2.VideoCapture(source)
+    if not args.video and sys.platform == "win32":
+        cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(source)
+    else:
+        cap = cv2.VideoCapture(source)
 
     if not args.video:
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
@@ -229,7 +235,7 @@ def main(args):
         print(f"[ERROR] Cannot open video source: {source}")
         sys.exit(1)
 
-    print("âœ“ High-speed video capture active!")
+    print("Video capture active!")
 
     frame_count = 0
     fps_smooth = 30.0
@@ -259,8 +265,10 @@ def main(args):
         with shared_lock:
             current_detections = list(shared_detections)
 
-        # Draw overlays at full native frame rate (30+ FPS)
-        draw_zones(frame, zone_registry.all_zones())
+        # Draw only zones assigned to this camera (CAM-01 is NORMAL in DB, so no red box)
+        cam_zones = [z for z in zone_registry.all_zones() if z.camera_id == CAMERA_ID]
+        if cam_zones:
+            draw_zones(frame, cam_zones)
         draw_detections(frame, current_detections)
 
         # Smooth FPS calculation
@@ -279,11 +287,11 @@ def main(args):
 
         # Heartbeat log
         if t_now - last_console_print >= 5.0:
-            print(f"  â–¶ Active Stream | FPS: {fps_smooth:.1f} | Workers: {workers_detected}")
+            print(f"  Active Stream | FPS: {fps_smooth:.1f} | Workers: {workers_detected}")
             last_console_print = t_now
 
         if not headless:
-            cv2.imshow("CONSTRUCTAI â€” High-Speed Live Feed", frame)
+            cv2.imshow("CONSTRUCTAI Live Feed", frame)
             key = cv2.waitKey(1) & 0xFF
             if key == ord("q") or key == 27:
                 break
@@ -296,7 +304,7 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="CONSTRUCTAI AI Module")
     parser.add_argument("--video",       type=str,   default=None, help="Path to video file (default: webcam)")
-    parser.add_argument("--camera",      type=int,   default=1,    help="Webcam index (default: 1)")
+    parser.add_argument("--camera",      type=int,   default=0,    help="Webcam index (default: 0)")
     parser.add_argument("--model",       type=str,   default=None, help="Path to YOLO model .pt file")
     parser.add_argument("--conf",        type=float, default=0.25, help="Detection confidence threshold (default: 0.25)")
     parser.add_argument("--debounce",    type=int,   default=30,   help="Seconds to wait before repeating same alert (default: 30)")

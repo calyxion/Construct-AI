@@ -28,9 +28,15 @@ def _share_allowed(method, path, token):
     return verify_share_token(cam_id, token)
 
 
+def _trusted_origins():
+    raw = os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173")
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+
+
 def allowed(host, method, path, key):
     expected = os.getenv("API_KEY", "")
-    if host in LOCAL or (expected and secrets.compare_digest(key.encode(), expected.encode())):
+    trust_local = os.getenv("TRUST_LOCALHOST", "true").lower() == "true"
+    if (trust_local and host in LOCAL) or (expected and secrets.compare_digest(key.encode(), expected.encode())):
         return True
     if os.getenv("PUBLIC_DEMO", "").lower() != "true":
         return False
@@ -41,9 +47,8 @@ async def guard(request, call_next):
     path, method = request.url.path, request.method
     host = request.client.host if request.client else ""
     # Stops other websites in your browser from sending commands to the local server
-    origin = request.headers.get("origin")
-    trusted = os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173").split(",")
-    trusted += [f"http://{request.headers.get('host')}", f"https://{request.headers.get('host')}"]
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    trusted = _trusted_origins()
     if method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in trusted:
         return JSONResponse({"detail": "Untrusted origin"}, status_code=403)
     share_token = request.headers.get("x-share-token") or request.query_params.get("token", "")
@@ -53,8 +58,8 @@ async def guard(request, call_next):
     if method in ("POST", "PUT", "PATCH"):
         length = request.headers.get("content-length", "")
         limit = MAX_VIDEO if path == "/api/upload-video" else MAX_IMAGE * 2
-        if not length.isdigit() or int(length) > limit:
-            return JSONResponse({"detail": "Upload too large or length missing"}, status_code=413)
+        if length and (not length.isdigit() or int(length) > limit):
+            return JSONResponse({"detail": "Upload too large or invalid content-length"}, status_code=413)
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"

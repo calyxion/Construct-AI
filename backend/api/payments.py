@@ -3,7 +3,7 @@ api/payments.py — Closed-Loop Compliance & Fine Gateway (Razorpay/Cashfree Sim
 """
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-import hashlib
+import secrets
 from datetime import datetime
 
 router = APIRouter()
@@ -27,9 +27,9 @@ class PaymentRequest(BaseModel):
 @router.post("/compliance/fine/pay")
 def process_fine_payment(req: PaymentRequest):
     if not req.manager_approval:
-        return {"status": "FAILED", "reason": "Requires Manager Approval"}
-        
-    transaction_id = f"PAY-{hashlib.md5(str(datetime.now()).encode()).hexdigest()[:10].upper()}"
+        raise HTTPException(status_code=403, detail="Requires Manager Approval")
+
+    transaction_id = f"PAY-{secrets.token_hex(5).upper()}"
     return {
         "status": "SUCCESS",
         "transaction_id": transaction_id,

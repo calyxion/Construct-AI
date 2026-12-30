@@ -152,7 +152,7 @@ async def _risk_recalc_loop(interval: int = 30):
 app = FastAPI(
     title="CONSTRUCTAI API",
     description="AI-Powered Construction Site Safety & Workforce Monitoring",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -163,9 +163,15 @@ except ImportError:
 
 app.middleware("http")(guard)  # added first so CORS headers also cover refusals
 
+_ALLOWED_ORIGINS = [
+    o.strip().rstrip("/")
+    for o in os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+    if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173").split(","),
+    allow_origins=_ALLOWED_ORIGINS,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -201,9 +207,8 @@ app.include_router(analytics_router,  prefix="/api", tags=["analytics"])
 @app.websocket("/ws/events")
 async def ws_events(ws: WebSocket):
     host = ws.client.host if ws.client else ""
-    origin = ws.headers.get("origin")
-    trusted = os.getenv("FRONTEND_URL", "http://localhost:5173,http://127.0.0.1:5173").split(",")
-    if (origin and origin not in trusted) or not allowed(host, "GET", "/ws/events", ws.query_params.get("key") or ws.cookies.get("api_key", "")):
+    origin = (ws.headers.get("origin") or "").rstrip("/")
+    if (origin and origin not in _ALLOWED_ORIGINS) or not allowed(host, "GET", "/ws/events", ws.query_params.get("key") or ws.cookies.get("api_key", "")):
         await ws.close(code=1008)
         return
     await _ws_manager.connect(ws)

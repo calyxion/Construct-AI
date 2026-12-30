@@ -85,8 +85,6 @@ def calculate_zone_risk(db: Session, zone_id: str) -> dict:
     # Persist
     rs = RiskScore(zone_id=zone_id, score=round(score, 2), level=level)
     db.add(rs)
-    # A score is written every 30 s per zone, so keep only a week of history
-    db.query(RiskScore).filter(RiskScore.created_at < datetime.utcnow() - timedelta(days=7)).delete()
     db.commit()
     db.refresh(rs)
 
@@ -100,9 +98,13 @@ def calculate_zone_risk(db: Session, zone_id: str) -> dict:
 
 
 def calculate_all_zones_risk(db: Session) -> list[dict]:
-    """Recalculate risk for all zones."""
+    """Recalculate risk for all zones and prune risk history older than 7 days."""
     zones = db.query(Zone).all()
-    return [calculate_zone_risk(db, zone.id) for zone in zones]
+    results = [calculate_zone_risk(db, zone.id) for zone in zones]
+    cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    db.query(RiskScore).filter(RiskScore.created_at < cutoff).delete(synchronize_session=False)
+    db.commit()
+    return results
 
 
 def get_latest_zone_risk(db: Session, zone_id: str) -> dict | None:

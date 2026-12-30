@@ -1,9 +1,10 @@
-﻿"""
+"""
 api/enterprise.py — SAP/Procore Sync & OSHA Compliance Export
 """
 from fastapi import APIRouter
 from datetime import datetime
 import hashlib
+import secrets
 
 router = APIRouter()
 
@@ -20,7 +21,7 @@ def sync_sap_timesheets():
             {"worker_id": "W-103", "hours": 7.5, "trade": "Foreman"}
         ],
         "status": "SUCCESS",
-        "sap_transaction_id": f"SAP-{hashlib.md5(shift_date.encode()).hexdigest()[:8].upper()}"
+        "sap_transaction_id": f"SAP-{secrets.token_hex(4).upper()}"
     }
     return payload
 

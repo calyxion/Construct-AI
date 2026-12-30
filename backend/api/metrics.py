@@ -36,38 +36,43 @@ def get_metrics(db: Session = Depends(get_db)):
     total_workers  = db.query(Worker).count()
     active_workers = db.query(Worker).filter(Worker.status == "ACTIVE").count()
 
-    # Events in last 24h
+    # Events in last 24h for daily KPI; open alerts reflect all unresolved DB events
     recent_events = (
         db.query(Event)
         .filter(Event.timestamp >= cutoff)
         .all()
     )
+    open_events_all = (
+        db.query(Event)
+        .filter(Event.status == EventStatus.OPEN)
+        .all()
+    )
 
     total_events  = len(recent_events)
-    active_alerts = sum(
-        1 for e in recent_events
-        if (e.status.value if hasattr(e.status, "value") else e.status) == "OPEN"
-    )
+    active_alerts = len(open_events_all)
 
-    # PPE compliance: workers who had a PPE event / total active workers
+    # Breakdown & compliance based on recent 24h window if populated, else all stored events
+    source_events = recent_events if recent_events else db.query(Event).all()
     ppe_event_types = {"NO_HELMET", "NO_VEST"}
     ppe_violations = sum(
-        1 for e in recent_events
+        1 for e in source_events
         if (e.event_type.value if hasattr(e.event_type, "value") else e.event_type) in ppe_event_types
     )
-    ppe_compliance = max(0.0, 100.0 - (ppe_violations / max(1, active_workers)) * 10)
-    ppe_compliance = min(100.0, ppe_compliance)
+    if source_events:
+        ppe_compliance = max(0.0, min(100.0, (1.0 - (ppe_violations / len(source_events))) * 100.0))
+    else:
+        ppe_compliance = 100.0
 
-    # Events by type
+    # Events by type & severity
     events_by_type: dict[str, int] = {}
     events_by_severity: dict[str, int] = {}
-    for e in recent_events:
+    for e in source_events:
         etype = e.event_type.value if hasattr(e.event_type, "value") else e.event_type
         esev  = e.severity.value   if hasattr(e.severity,   "value") else e.severity
         events_by_type[etype]     = events_by_type.get(etype, 0) + 1
         events_by_severity[esev] = events_by_severity.get(esev, 0) + 1
 
-    # High-risk zones (count of zones with at least 1 CRITICAL/HIGH event)
+    # High-risk zones (count of zones with latest level HIGH/CRITICAL)
     from ..database.models import RiskScore, RiskLevel
     high_risk_zones = (
         db.query(func.count(func.distinct(RiskScore.zone_id)))
@@ -75,8 +80,11 @@ def get_metrics(db: Session = Depends(get_db)):
         .scalar() or 0
     )
 
-    # Overall safety score (inverse of normalised violation count)
-    safety_score = max(0.0, 100.0 - min(100.0, total_events * 2))
+    # Overall safety score derived from recent events if present, else unresolved alerts ratio
+    if recent_events:
+        safety_score = max(0.0, 100.0 - min(100.0, total_events * 2))
+    else:
+        safety_score = round(ppe_compliance, 1)
 
     return {
         "workers":              total_workers,

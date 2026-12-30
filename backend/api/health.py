@@ -3,13 +3,13 @@ api/health.py — /api/health endpoint with comprehensive system status.
 """
 
 from datetime import datetime, timezone
-import subprocess, sys, os
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..database.models import Event, Worker, Camera, Zone
 from ..websocket.events import manager
+from .stream import frame_buffer
 
 router = APIRouter()
 
@@ -29,16 +29,9 @@ def health_check(db: Session = Depends(get_db)):
         db_status = "error"
         print(f"[health] database error: {e}")
 
-    # AI engine check (see if main.py process is running)
-    ai_status = "unknown"
-    try:
-        result = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq python.exe", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=2
-        )
-        ai_status = "running" if "python.exe" in result.stdout else "offline"
-    except Exception:
-        ai_status = "check_skipped"
+    # Cross-platform AI engine status from actual live stream buffers (not tasklist python.exe)
+    live_cams = [cid for cid in frame_buffer.all_ids() if frame_buffer.is_live(cid)]
+    ai_status = "streaming" if live_cams else "idle"
 
     # Camera status (from DB)
     cameras = []
